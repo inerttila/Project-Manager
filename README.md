@@ -1,4 +1,4 @@
-# <img src="https://media2.giphy.com/media/QssGEmpkyEOhBCb7e1/giphy.gif?cid=ecf05e47a0n3gi1bfqntqmob8g9aid1oyj2wr3ds3mg700bl&rid=giphy.gif" alt="git admin" width="40" /> Project Manager
+# <img src="https://raw.githubusercontent.com/inerttila/Inerttila/refs/heads/main/logo/inert-mark.svg" alt="Inert" height="40" /> Project Manager
 
 A web application to manage multiple Git projects from a single interface. Add your local project directories and perform Git operations like checking status, switching branches, and pulling changes.
 
