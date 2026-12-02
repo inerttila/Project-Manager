@@ -6,6 +6,7 @@ import subprocess
 import platform
 import queue
 import threading
+import time
 from pathlib import Path
 
 from docker_restore import detect_backup_info, restore_docker_database, pick_backup_path
@@ -106,6 +107,90 @@ def get_git_remote_url(project_path):
         
     except (subprocess.TimeoutExpired, Exception):
         return None
+
+
+_pull_updates_cache = {
+    'updates': [],
+    'checked_at': None,
+    'checking': False,
+    'dismissed_ids': set(),
+}
+
+
+def _run_git(project_path, args, timeout=60):
+    return subprocess.run(
+        ['git'] + args,
+        cwd=project_path,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        creationflags=CREATE_NO_WINDOW,
+    )
+
+
+def check_project_behind(project_path):
+    """Return {branch, behind} if the repo is behind its remote, else None."""
+    try:
+        inside = _run_git(project_path, ['rev-parse', '--is-inside-work-tree'], timeout=15)
+        if inside.returncode != 0 or (inside.stdout or '').strip() != 'true':
+            return None
+
+        branch_result = _run_git(project_path, ['branch', '--show-current'], timeout=15)
+        branch = (branch_result.stdout or '').strip()
+        if not branch:
+            return None
+
+        # Refresh remote refs (best-effort; still compare with last known remote if fetch fails)
+        _run_git(project_path, ['fetch', '--quiet', '--prune'], timeout=90)
+
+        upstream_result = _run_git(
+            project_path,
+            ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'],
+            timeout=15,
+        )
+        upstream = (upstream_result.stdout or '').strip()
+        if upstream_result.returncode != 0 or not upstream:
+            upstream = f'origin/{branch}'
+            verify = _run_git(project_path, ['rev-parse', '--verify', upstream], timeout=15)
+            if verify.returncode != 0:
+                return None
+
+        behind_result = _run_git(
+            project_path,
+            ['rev-list', '--count', f'HEAD..{upstream}'],
+            timeout=30,
+        )
+        if behind_result.returncode != 0:
+            return None
+
+        behind = int((behind_result.stdout or '0').strip() or '0')
+        if behind <= 0:
+            return None
+
+        return {'branch': branch, 'behind': behind, 'upstream': upstream}
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        return None
+
+
+def check_all_project_updates():
+    projects = load_projects()
+    updates = []
+    for index, project in enumerate(projects):
+        path = project.get('path') if isinstance(project, dict) else None
+        if not path or not os.path.isdir(path):
+            continue
+        info = check_project_behind(path)
+        if not info:
+            continue
+        updates.append({
+            'id': index,
+            'name': get_project_name(path),
+            'path': path,
+            'behind': info['behind'],
+            'branch': info['branch'],
+        })
+    return updates
+
 
 @app.route('/')
 def index():
@@ -254,6 +339,66 @@ def delete_project(project_id):
     save_projects(projects)
     
     return jsonify({'message': 'Project deleted'}), 200
+
+@app.route('/api/projects/updates', methods=['GET'])
+def get_project_updates():
+    return jsonify({
+        'updates': _pull_updates_cache.get('updates', []),
+        'checked_at': _pull_updates_cache.get('checked_at'),
+        'checking': bool(_pull_updates_cache.get('checking')),
+    }), 200
+
+
+@app.route('/api/projects/updates/clear', methods=['POST'])
+def clear_project_update():
+    """Remove a project from the updates list after a successful pull."""
+    data = request.json or {}
+    try:
+        project_id = int(data.get('project_id'))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'project_id is required'}), 400
+
+    _pull_updates_cache.setdefault('dismissed_ids', set()).add(project_id)
+    _pull_updates_cache['updates'] = [
+        item for item in _pull_updates_cache.get('updates', [])
+        if int(item.get('id', -1)) != project_id
+    ]
+    return jsonify({
+        'updates': _pull_updates_cache['updates'],
+        'checked_at': _pull_updates_cache.get('checked_at'),
+    }), 200
+
+
+@app.route('/api/projects/check-updates', methods=['POST'])
+def check_project_updates():
+    if _pull_updates_cache.get('checking'):
+        return jsonify({
+            'updates': _pull_updates_cache.get('updates', []),
+            'checked_at': _pull_updates_cache.get('checked_at'),
+            'checking': True,
+            'message': 'Update check already in progress',
+        }), 200
+
+    _pull_updates_cache['checking'] = True
+    try:
+        updates = check_all_project_updates()
+        # Read dismissals at the end so pulls done during the scan stay cleared.
+        dismissed = set(_pull_updates_cache.get('dismissed_ids') or set())
+        if dismissed:
+            updates = [item for item in updates if int(item['id']) not in dismissed]
+        _pull_updates_cache['updates'] = updates
+        _pull_updates_cache['dismissed_ids'] = set()
+        _pull_updates_cache['checked_at'] = time.strftime('%Y-%m-%dT%H:%M:%S')
+        return jsonify({
+            'updates': updates,
+            'checked_at': _pull_updates_cache['checked_at'],
+            'checking': False,
+        }), 200
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 500
+    finally:
+        _pull_updates_cache['checking'] = False
+
 
 @app.route('/api/projects/reorder', methods=['POST'])
 def reorder_projects():

@@ -49,6 +49,8 @@ body::before {
 }
 
 header {
+    position: relative;
+    z-index: 2000;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -79,6 +81,167 @@ header {
     display: flex;
     gap: 10px;
     align-items: center;
+}
+
+.updates-bell-wrap {
+    position: relative;
+    z-index: 2100;
+    margin-left: 2px;
+}
+
+.updates-bell-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.updates-bell-btn:hover,
+.updates-bell-btn.active {
+    background: rgba(255, 255, 255, 0.24);
+    border-color: rgba(255, 255, 255, 0.4);
+}
+
+.updates-bell-btn.checking {
+    opacity: 0.7;
+}
+
+.updates-bell-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #ef4444;
+    color: #ffffff;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.updates-panel {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 340px;
+    max-width: min(340px, calc(100vw - 16px));
+    background: rgba(24, 24, 28, 0.92);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 12px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    z-index: 2200;
+    overflow: hidden;
+}
+
+.updates-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 0.95rem;
+}
+
+.updates-refresh-btn {
+    border: none;
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.updates-refresh-btn:hover {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.updates-panel-list {
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 8px;
+}
+
+.updates-empty {
+    padding: 18px 12px;
+    text-align: center;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 0.9rem;
+}
+
+.updates-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    margin-bottom: 8px;
+}
+
+.updates-item:last-child {
+    margin-bottom: 0;
+}
+
+.updates-item-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.updates-item-name {
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 0.92rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.updates-item-meta {
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 0.78rem;
+    margin-top: 2px;
+}
+
+.updates-pull-btn {
+    flex-shrink: 0;
+    border: none;
+    border-radius: 8px;
+    padding: 8px 12px;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.updates-pull-btn:hover {
+    background: #1d4ed8;
+}
+
+.updates-pull-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
 }
 
 /* Quick Type-to-Search Floating HUD (Bottom Middle - Larger) */
@@ -503,11 +666,39 @@ h1 {
 }
 
 .project-path {
-    font-size: 0.9rem;
-    color: rgba(255, 255, 255, 0.9);
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    width: 100%;
+    margin: 0 0 12px 0;
+    padding: 6px 9px;
+    border: 1px solid rgba(34, 197, 94, 0.18);
+    border-radius: 7px;
+    background: rgba(0, 0, 0, 0.22);
+    box-shadow: none;
+    color: #d1fae5;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 0.7rem;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.project-path:hover {
+    border-color: rgba(34, 197, 94, 0.4);
+    background: rgba(0, 0, 0, 0.32);
+}
+
+.project-path-prompt {
+    flex-shrink: 0;
+    color: #4ade80;
+    font-weight: 700;
+}
+
+.project-path-text {
     word-break: break-all;
-    margin-bottom: 15px;
+    color: #e5e7eb;
 }
 
 .project-links-icon-btn {
@@ -515,6 +706,7 @@ h1 {
     background: none;
     border: none;
     padding: 0;
+    padding-right: 110px;
     cursor: pointer;
     font: inherit;
     color: inherit;
@@ -532,16 +724,58 @@ h1 {
     margin-bottom: 0;
 }
 
-.project-menu {
+.project-quick-actions {
     position: absolute;
-    top: 12px;
-    right: 12px;
+    top: 10px;
+    right: 10px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    z-index: 2;
+}
+
+.project-quick-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.85);
     cursor: pointer;
-    font-size: 1.2rem;
+    transition: all 0.2s ease;
+}
+
+.project-quick-btn:hover {
+    background: rgba(255, 255, 255, 0.2);
+    color: #ffffff;
+}
+
+.project-quick-icon {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+    display: block;
+    border-radius: 4px;
+}
+
+.project-menu {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    font-size: 1.35rem;
     color: rgba(255, 255, 255, 0.9);
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-    padding: 4px 8px;
-    border-radius: 4px;
+    border-radius: 8px;
     transition: all 0.2s ease;
     line-height: 1;
 }

@@ -6,11 +6,15 @@ let projects = [];
 let draggingProjectIndex = null;
 let currentOdooConfigVersion = "17";
 let searchQuery = "";
+let projectUpdates = [];
+let updatesCheckInProgress = false;
+const UPDATES_CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 
 // Load projects on page load
 document.addEventListener("DOMContentLoaded", () => {
   loadProjects();
   initSearch();
+  initProjectUpdatesWatcher();
 });
 
 // Load all projects
@@ -186,14 +190,53 @@ function renderProjects() {
              ondragend="handleDragEnd(event)"`
                  : ""
              }>
-            <div class="project-menu" onclick="event.stopPropagation(); showProjectMenu(${project.originalIndex}, event)">⋯</div>
+            <div class="project-quick-actions" onclick="event.stopPropagation()">
+                <button type="button" class="project-quick-btn" onclick="openCursor(${project.originalIndex})" title="Open in Cursor" aria-label="Open in Cursor">
+                    <img src="/static/media/icon-cursor.png" alt="" class="project-quick-icon" />
+                </button>
+                <button type="button" class="project-quick-btn" onclick="openTerminal(${project.originalIndex})" title="Open in Terminal" aria-label="Open in Terminal">
+                    <img src="/static/media/icon-terminal.png" alt="" class="project-quick-icon" />
+                </button>
+                <button type="button" class="project-menu" onclick="showProjectMenu(${project.originalIndex}, event)" title="More" aria-label="More">⋯</button>
+            </div>
             <button type="button" class="project-links-icon-btn" onclick="event.stopPropagation(); openLinksModal(${project.originalIndex})" title="Open Links"><span class="project-icon">📁</span></button>
             <div class="project-name">${escapeHtml(project.name)}</div>
-            <div class="project-path">${escapeHtml(project.path)}</div>
+            <button type="button" class="project-path" onclick="copyProjectPath(event, ${project.originalIndex})" title="Click to copy path">
+                <span class="project-path-prompt">PS&gt;</span>
+                <span class="project-path-text">${escapeHtml(project.path)}</span>
+            </button>
         </div>
     `,
     )
     .join("");
+}
+
+async function copyProjectPath(event, projectIndex) {
+  event.stopPropagation();
+  const project = projects[projectIndex];
+  if (!project?.path) return;
+
+  try {
+    await navigator.clipboard.writeText(project.path);
+    showNotification("Path copied", "success");
+  } catch (error) {
+    console.error("Error copying path:", error);
+    // Fallback for older browsers / insecure context
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = project.path;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.left = "-9999px";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+      showNotification("Path copied", "success");
+    } catch (fallbackError) {
+      showNotification("Failed to copy path", "error");
+    }
+  }
 }
 
 function handleDragStart(event, projectIndex) {
@@ -1265,6 +1308,208 @@ async function openOdooConfig11() {
   } catch (error) {
     console.error("Error opening Odoo 11 config:", error);
     showNotification("Failed to open Odoo 11 config", "error");
+  }
+}
+
+// --- Pull updates notification ---
+function initProjectUpdatesWatcher() {
+  loadCachedProjectUpdates().finally(() => {
+    checkProjectUpdates(false);
+  });
+  setInterval(() => checkProjectUpdates(false), UPDATES_CHECK_INTERVAL_MS);
+
+  document.addEventListener("click", (event) => {
+    const wrap = document.querySelector(".updates-bell-wrap");
+    const panel = document.getElementById("updatesPanel");
+    if (!wrap || !panel || panel.style.display === "none") return;
+    if (!wrap.contains(event.target) && !panel.contains(event.target)) {
+      closeUpdatesPanel();
+    }
+  });
+
+  window.addEventListener("resize", positionUpdatesPanel);
+  window.addEventListener("scroll", positionUpdatesPanel, true);
+}
+
+async function loadCachedProjectUpdates() {
+  try {
+    const response = await fetch(`${API_BASE}/projects/updates`);
+    const data = await response.json();
+    if (!response.ok) return;
+    projectUpdates = Array.isArray(data.updates) ? data.updates : [];
+    renderUpdatesPanel();
+  } catch (error) {
+    console.error("Error loading cached project updates:", error);
+  }
+}
+
+async function checkProjectUpdates(showToast = false) {
+  if (updatesCheckInProgress) return;
+  updatesCheckInProgress = true;
+
+  const bellBtn = document.getElementById("updatesBellBtn");
+  if (bellBtn) bellBtn.classList.add("checking");
+
+  try {
+    const response = await fetch(`${API_BASE}/projects/check-updates`, {
+      method: "POST",
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      if (showToast) {
+        showNotification(data.error || "Failed to check updates", "error");
+      }
+      return;
+    }
+
+    projectUpdates = Array.isArray(data.updates) ? data.updates : [];
+    renderUpdatesPanel();
+
+    if (showToast) {
+      if (projectUpdates.length === 0) {
+        showNotification("All projects are up to date", "success");
+      } else {
+        showNotification(
+          `${projectUpdates.length} project(s) have updates to pull`,
+          "info",
+        );
+      }
+    }
+  } catch (error) {
+    console.error("Error checking project updates:", error);
+    if (showToast) {
+      showNotification("Failed to check updates", "error");
+    }
+  } finally {
+    updatesCheckInProgress = false;
+    if (bellBtn) bellBtn.classList.remove("checking");
+  }
+}
+
+function positionUpdatesPanel() {
+  const panel = document.getElementById("updatesPanel");
+  const bellBtn = document.getElementById("updatesBellBtn");
+  if (!panel || !bellBtn || panel.style.display === "none") return;
+
+  const rect = bellBtn.getBoundingClientRect();
+  const panelWidth = Math.min(340, window.innerWidth - 16);
+  let left = rect.right - panelWidth;
+  left = Math.max(8, Math.min(left, window.innerWidth - panelWidth - 8));
+  const top = rect.bottom + 10;
+
+  panel.style.width = `${panelWidth}px`;
+  panel.style.left = `${left}px`;
+  panel.style.right = "auto";
+  panel.style.top = `${top}px`;
+}
+
+function toggleUpdatesPanel(event) {
+  if (event) event.stopPropagation();
+  const panel = document.getElementById("updatesPanel");
+  const bellBtn = document.getElementById("updatesBellBtn");
+  if (!panel) return;
+
+  const isOpen = panel.style.display !== "none";
+  if (isOpen) {
+    closeUpdatesPanel();
+    return;
+  }
+
+  panel.style.display = "block";
+  if (bellBtn) bellBtn.classList.add("active");
+  renderUpdatesPanel();
+  positionUpdatesPanel();
+}
+
+function closeUpdatesPanel() {
+  const panel = document.getElementById("updatesPanel");
+  const bellBtn = document.getElementById("updatesBellBtn");
+  if (panel) panel.style.display = "none";
+  if (bellBtn) bellBtn.classList.remove("active");
+}
+
+function renderUpdatesPanel() {
+  const badge = document.getElementById("updatesBellBadge");
+  const list = document.getElementById("updatesPanelList");
+  if (!badge || !list) return;
+
+  const count = projectUpdates.length;
+  if (count > 0) {
+    badge.style.display = "inline-block";
+    badge.textContent = String(count);
+  } else {
+    badge.style.display = "none";
+  }
+
+  if (count === 0) {
+    list.innerHTML = `<div class="updates-empty">No updates waiting</div>`;
+    return;
+  }
+
+  list.innerHTML = projectUpdates
+    .map(
+      (item) => `
+      <div class="updates-item" data-project-id="${item.id}">
+        <div class="updates-item-info">
+          <div class="updates-item-name" title="${escapeHtml(item.name || "")}">${escapeHtml(item.name || "Project")}</div>
+          <div class="updates-item-meta">${escapeHtml(item.branch || "branch")} · ${item.behind} commit${item.behind === 1 ? "" : "s"} behind</div>
+        </div>
+        <button type="button" class="updates-pull-btn" onclick="pullProjectUpdate(${item.id}, event)">Pull</button>
+      </div>
+    `,
+    )
+    .join("");
+}
+
+async function clearProjectUpdate(projectId) {
+  const normalizedId = Number(projectId);
+  projectUpdates = projectUpdates.filter(
+    (item) => Number(item.id) !== normalizedId,
+  );
+  renderUpdatesPanel();
+
+  try {
+    const response = await fetch(`${API_BASE}/projects/updates/clear`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project_id: normalizedId }),
+    });
+    const data = await response.json();
+    if (response.ok && Array.isArray(data.updates)) {
+      projectUpdates = data.updates;
+      renderUpdatesPanel();
+    }
+  } catch (error) {
+    console.error("Error clearing project update:", error);
+  }
+}
+
+async function pullProjectUpdate(projectId, event) {
+  if (event) event.stopPropagation();
+
+  const button =
+    event?.currentTarget ||
+    document.querySelector(
+      `.updates-item[data-project-id="${projectId}"] .updates-pull-btn`,
+    );
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Pulling...";
+  }
+
+  try {
+    currentProjectId = projectId;
+    openProjectActions(projectId);
+    await runGitStream("pull");
+    showNotification("Pull completed", "success");
+    await clearProjectUpdate(projectId);
+  } catch (error) {
+    console.error("Error pulling project update:", error);
+    showNotification(error.message || "Failed to pull changes", "error");
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Pull";
+    }
   }
 }
 
