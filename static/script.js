@@ -1344,20 +1344,37 @@ async function loadCachedProjectUpdates() {
 }
 
 async function checkProjectUpdates(showToast = false) {
-  if (updatesCheckInProgress) return;
+  if (updatesCheckInProgress) {
+    if (showToast) {
+      showNotification("Still checking projects for updates...", "info");
+    }
+    return;
+  }
   updatesCheckInProgress = true;
 
   const bellBtn = document.getElementById("updatesBellBtn");
   if (bellBtn) bellBtn.classList.add("checking");
+  if (showToast) {
+    showNotification("Checking projects for updates...", "info");
+  }
 
   try {
     const response = await fetch(`${API_BASE}/projects/check-updates`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: !!showToast }),
     });
     const data = await response.json();
     if (!response.ok) {
       if (showToast) {
         showNotification(data.error || "Failed to check updates", "error");
+      }
+      return;
+    }
+
+    if (data.checking) {
+      if (showToast) {
+        showNotification("Still checking projects for updates...", "info");
       }
       return;
     }

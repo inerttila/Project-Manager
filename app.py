@@ -129,7 +129,7 @@ def _run_git(project_path, args, timeout=60):
 
 
 def check_project_behind(project_path):
-    """Return {branch, behind} if the repo is behind its remote, else None."""
+    """Return {branch, behind} if the current branch is behind its remote, else None."""
     try:
         inside = _run_git(project_path, ['rev-parse', '--is-inside-work-tree'], timeout=15)
         if inside.returncode != 0 or (inside.stdout or '').strip() != 'true':
@@ -371,6 +371,13 @@ def clear_project_update():
 
 @app.route('/api/projects/check-updates', methods=['POST'])
 def check_project_updates():
+    data = request.json or {}
+    force = bool(data.get('force'))
+
+    # Manual refresh should always re-show real behind projects.
+    if force:
+        _pull_updates_cache['dismissed_ids'] = set()
+
     if _pull_updates_cache.get('checking'):
         return jsonify({
             'updates': _pull_updates_cache.get('updates', []),
@@ -384,7 +391,7 @@ def check_project_updates():
         updates = check_all_project_updates()
         # Read dismissals at the end so pulls done during the scan stay cleared.
         dismissed = set(_pull_updates_cache.get('dismissed_ids') or set())
-        if dismissed:
+        if dismissed and not force:
             updates = [item for item in updates if int(item['id']) not in dismissed]
         _pull_updates_cache['updates'] = updates
         _pull_updates_cache['dismissed_ids'] = set()
