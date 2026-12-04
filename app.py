@@ -114,6 +114,7 @@ _pull_updates_cache = {
     'checked_at': None,
     'checking': False,
     'dismissed_ids': set(),
+    'last_error': None,
 }
 
 
@@ -346,6 +347,7 @@ def get_project_updates():
         'updates': _pull_updates_cache.get('updates', []),
         'checked_at': _pull_updates_cache.get('checked_at'),
         'checking': bool(_pull_updates_cache.get('checking')),
+        'last_error': _pull_updates_cache.get('last_error'),
     }), 200
 
 
@@ -369,6 +371,22 @@ def clear_project_update():
     }), 200
 
 
+def _run_project_updates_check(force=False):
+    try:
+        updates = check_all_project_updates()
+        dismissed = set(_pull_updates_cache.get('dismissed_ids') or set())
+        if dismissed and not force:
+            updates = [item for item in updates if int(item['id']) not in dismissed]
+        _pull_updates_cache['updates'] = updates
+        _pull_updates_cache['dismissed_ids'] = set()
+        _pull_updates_cache['checked_at'] = time.strftime('%Y-%m-%dT%H:%M:%S')
+        _pull_updates_cache['last_error'] = None
+    except Exception as exc:
+        _pull_updates_cache['last_error'] = str(exc)
+    finally:
+        _pull_updates_cache['checking'] = False
+
+
 @app.route('/api/projects/check-updates', methods=['POST'])
 def check_project_updates():
     data = request.json or {}
@@ -378,33 +396,25 @@ def check_project_updates():
     if force:
         _pull_updates_cache['dismissed_ids'] = set()
 
-    if _pull_updates_cache.get('checking'):
-        return jsonify({
-            'updates': _pull_updates_cache.get('updates', []),
-            'checked_at': _pull_updates_cache.get('checked_at'),
-            'checking': True,
-            'message': 'Update check already in progress',
-        }), 200
+    started = False
+    if not _pull_updates_cache.get('checking'):
+        _pull_updates_cache['checking'] = True
+        _pull_updates_cache['last_error'] = None
+        worker = threading.Thread(
+            target=_run_project_updates_check,
+            kwargs={'force': force},
+            daemon=True,
+        )
+        worker.start()
+        started = True
 
-    _pull_updates_cache['checking'] = True
-    try:
-        updates = check_all_project_updates()
-        # Read dismissals at the end so pulls done during the scan stay cleared.
-        dismissed = set(_pull_updates_cache.get('dismissed_ids') or set())
-        if dismissed and not force:
-            updates = [item for item in updates if int(item['id']) not in dismissed]
-        _pull_updates_cache['updates'] = updates
-        _pull_updates_cache['dismissed_ids'] = set()
-        _pull_updates_cache['checked_at'] = time.strftime('%Y-%m-%dT%H:%M:%S')
-        return jsonify({
-            'updates': updates,
-            'checked_at': _pull_updates_cache['checked_at'],
-            'checking': False,
-        }), 200
-    except Exception as exc:
-        return jsonify({'error': str(exc)}), 500
-    finally:
-        _pull_updates_cache['checking'] = False
+    return jsonify({
+        'updates': _pull_updates_cache.get('updates', []),
+        'checked_at': _pull_updates_cache.get('checked_at'),
+        'checking': True,
+        'started': started,
+        'message': 'Update check started' if started else 'Update check already in progress',
+    }), 200
 
 
 @app.route('/api/projects/reorder', methods=['POST'])

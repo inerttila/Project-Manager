@@ -1343,6 +1343,22 @@ async function loadCachedProjectUpdates() {
   }
 }
 
+async function waitForProjectUpdatesCheck(timeoutMs = 180000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const response = await fetch(`${API_BASE}/projects/updates`);
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || "Failed to read update status");
+    }
+    if (!data.checking) {
+      return data;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  throw new Error("Update check timed out");
+}
+
 async function checkProjectUpdates(showToast = false) {
   if (updatesCheckInProgress) {
     if (showToast) {
@@ -1359,24 +1375,19 @@ async function checkProjectUpdates(showToast = false) {
   }
 
   try {
-    const response = await fetch(`${API_BASE}/projects/check-updates`, {
+    const startResponse = await fetch(`${API_BASE}/projects/check-updates`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ force: !!showToast }),
     });
-    const data = await response.json();
-    if (!response.ok) {
-      if (showToast) {
-        showNotification(data.error || "Failed to check updates", "error");
-      }
-      return;
+    const startData = await startResponse.json();
+    if (!startResponse.ok) {
+      throw new Error(startData.error || "Failed to start update check");
     }
 
-    if (data.checking) {
-      if (showToast) {
-        showNotification("Still checking projects for updates...", "info");
-      }
-      return;
+    const data = await waitForProjectUpdatesCheck();
+    if (data.last_error) {
+      throw new Error(data.last_error);
     }
 
     projectUpdates = Array.isArray(data.updates) ? data.updates : [];
@@ -1395,7 +1406,7 @@ async function checkProjectUpdates(showToast = false) {
   } catch (error) {
     console.error("Error checking project updates:", error);
     if (showToast) {
-      showNotification("Failed to check updates", "error");
+      showNotification(error.message || "Failed to check updates", "error");
     }
   } finally {
     updatesCheckInProgress = false;
